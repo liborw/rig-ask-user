@@ -15,7 +15,10 @@ use serde::Deserialize;
 use serde_json::json;
 
 #[derive(Default)]
-pub struct AskUserQuestionPlugin;
+pub struct AskUser;
+
+// Keep existing Rig registrations working under the old plugin path.
+pub use AskUser as AskUserQuestionPlugin;
 
 #[derive(Default, Resource, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -30,10 +33,10 @@ struct Questionnaire {
     form: Form,
 }
 
-impl Plugin for AskUserQuestionPlugin {
+impl Plugin for AskUser {
     fn build(&self, app: &mut App) {
         app.add_setting::<AskUserSettings>("ask_user").add_open_tool(
-            "AskUser",
+            "ask_user",
             "Ask the user in the terminal. Provide either question for one question or questions \
              for a batch. Set allow_freeform to offer a text answer, and allow_multiple to allow \
              checking several options. Returns JSON with status submitted and answers in question \
@@ -73,7 +76,7 @@ fn open(
         decide(
             &mut calls,
             event.call,
-            ToolResult::skipped("AskUser requires the terminal UI."),
+            ToolResult::skipped("ask_user requires the terminal UI."),
         );
         return;
     };

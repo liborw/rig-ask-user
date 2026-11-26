@@ -44,13 +44,7 @@ fn app_with_settings(screen: bool, settings: &str) -> (App, Entity) {
     app.set_error_handler(rig_harness::error::panic)
         .insert_resource(Invoked::default())
         .insert_resource(Settings::from_toml(settings))
-        .add_plugins((
-            AgentPlugin,
-            AskPlugin,
-            PickPlugin,
-            TuiPlugin,
-            AskUserQuestionPlugin,
-        ))
+        .add_plugins((AgentPlugin, AskPlugin, PickPlugin, TuiPlugin, AskUser))
         .init_resource::<Prompts>()
         .init_resource::<SettledCalls>()
         .add_observer(|_: On<Deliver>, mut prompts: ResMut<Prompts>| {
@@ -80,7 +74,7 @@ fn app_with_settings(screen: bool, settings: &str) -> (App, Entity) {
 }
 
 fn open_call(app: &mut App, agent: Entity, args: Value) -> Entity {
-    let name = message::ToolName::new("AskUser").unwrap();
+    let name = message::ToolName::new("ask_user").unwrap();
     let call = ToolCall::from_wire("ask", message::ToolFunction::new(name, args));
     let entity = app
         .world_mut()

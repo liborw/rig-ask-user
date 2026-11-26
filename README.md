@@ -7,11 +7,11 @@ Let a Rig agent ask one question or a batch in the terminal. Choose preset answe
 From this repository, with Rig 0.47.1:
 
 ```sh
-rig plugin add ask_user_question::AskUserQuestionPlugin --path .
+rig plugin add ask_user_question::AskUser --path .
 rig
 ```
 
-If Rig is already running, use `/reload`. The tool requires an interactive Rig terminal and a call from the agent shown there. Send all questions in one call; the plugin opens one questionnaire at a time.
+If Rig is already running, use `/reload`. Existing registrations under `ask_user_question::AskUserQuestionPlugin` still work; register only one name. The tool requires an interactive Rig terminal and a call from the agent shown there. Send all questions in one call; the plugin opens one questionnaire at a time.
 
 ## Display settings
 
@@ -26,7 +26,7 @@ Inline mode falls back to a popup on small terminals.
 
 ## Tool input
 
-`AskUser` accepts either `question` for one question or `questions` for a nonempty batch. Use exactly one.
+The `ask_user` tool accepts either `question` for one question or `questions` for a nonempty batch. Use exactly one.
 
 Single question:
 
