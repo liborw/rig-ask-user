@@ -1,6 +1,6 @@
-# AskUserQuestion for Rig
+# AskUser for Rig
 
-Let a Rig agent ask several questions in one terminal form. The user can choose preset answers, type their own where allowed, and review everything before sending.
+Let a Rig agent ask one question or a batch in the terminal. Choose preset answers, type your own where allowed, and review batches before submitting.
 
 ## Install
 
@@ -13,43 +13,88 @@ rig
 
 If Rig is already running, use `/reload`. The tool requires an interactive Rig terminal and a call from the agent shown there. Send all questions in one call; the plugin opens one questionnaire at a time.
 
+## Display settings
+
+Questions appear inline between the transcript and the prompt by default. To use a compact centered popup instead, add this to `$RIG_HOME/settings.toml` (`~/.rig/settings.toml` by default) and run `/reload`:
+
+```toml
+[ask_user]
+placement = "popup" # "inline" is the default
+```
+
+Inline mode falls back to a popup on small terminals.
+
 ## Tool input
 
-The tool is named `AskUserQuestion`. Example arguments:
+`AskUser` accepts either `question` for one question or `questions` for a nonempty batch. Use exactly one.
+
+Single question:
+
+```json
+{
+  "question": {
+    "title": "What color should we use?",
+    "context": "This is the accent color.",
+    "options": [
+      { "title": "Blue", "description": "Recommended for this theme." },
+      { "title": "Red" }
+    ],
+    "allow_freeform": true,
+    "allow_multiple": false
+  }
+}
+```
+
+Batch:
 
 ```json
 {
   "questions": [
     {
-      "question": "What color should we use?",
-      "note": "This is the accent color.",
-      "answers": [
-        { "answer": "Blue", "note": "Recommended for this theme." },
-        { "answer": "Red" }
-      ],
-      "type_something": true
+      "title": "Which colors should we use?",
+      "options": [{ "title": "Blue" }, { "title": "Red" }],
+      "allow_freeform": true,
+      "allow_multiple": true
     },
     {
-      "question": "Use the same color in dark mode?",
-      "answers": [{ "answer": "Yes" }, { "answer": "No" }]
+      "title": "Use the same colors in dark mode?",
+      "options": [{ "title": "Yes" }, { "title": "No" }]
     }
   ]
 }
 ```
 
-Supply at least one question. Question and answer notes are optional. Each question needs at least one choice unless `type_something` is `true`. The flag defaults to `false`; when `true`, it adds a **Type something** row. Omit `answers` (or pass `[]`) for a free-text-only question.
+`context` and option `description` are optional. Both `allow_freeform` and `allow_multiple` default to `false`. Each question needs at least one option unless `allow_freeform` is `true`. Omit `options` (or pass `[]`) for a free-text-only question. With both flags enabled, the user can combine checked options with one typed answer.
+
+## Tool result
+
+Submitting returns JSON on the original tool call, not as a new user message:
+
+```json
+{
+  "status": "submitted",
+  "answers": [
+    { "question_index": 0, "kind": "choice", "choice_index": 0, "text": "Blue" },
+    { "question_index": 0, "kind": "free_text", "text": "Purple" },
+    { "question_index": 1, "kind": "choice", "choice_index": 0, "text": "Yes" }
+  ]
+}
+```
+
+Answers are in question order. Both indices are zero-based; `choice_index` refers to the input `options` array and is present only for preset choices. Multiple answers to a question share its `question_index`, with choices in option order followed by free text. The summary shows the question titles; the result omits them. Cancelling returns `{"status":"cancelled"}` without partial answers.
 
 ## Keyboard controls
 
 | Key | Action |
 | --- | --- |
-| **↑ / ↓** | Select an answer on a question tab; scroll on the summary. |
-| **Enter** | Confirm the selected answer and advance. On the summary, send once every question is confirmed. |
-| **Tab / Shift+Tab** or **← / →** | Switch tabs, including the summary. To revise an answer, revisit the question and confirm it again. |
+| **↑ / ↓** | Move between options on a question tab; scroll on the summary. |
+| **Space** | Check or uncheck the highlighted option on a multi-select question. |
+| **Enter** | Submit a single question immediately. In a batch, confirm the highlighted answer (or checked options and any typed answer), advance, then submit from the summary. |
+| **Tab / Shift+Tab** or **← / →** | Switch tabs in a batch. To revise an answer, revisit the question and confirm it again. |
 | **Page Up / Page Down** | Scroll long questions, notes, or the summary. |
 | **Esc** | Cancel without sending an answer. |
 
-When **Type something** is selected, type or paste a single-line answer. Blank text cannot be confirmed. The final confirmation sends one new user message to the calling agent as its next prompt, with the answers in question order. The tool result only acknowledges submission; the answers are in the user message. The form does not modify your unsent draft.
+When **Type something** is selected, type or paste a single-line answer. Your text replaces the placeholder in the same row. Blank text cannot be confirmed. The form does not modify your unsent draft.
 
 ## Development
 

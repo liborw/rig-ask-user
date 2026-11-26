@@ -1,19 +1,27 @@
-//! A Rig tool that collects answers in a terminal form and submits them as a user prompt.
+//! A Rig tool that collects answers in a terminal form and returns them as JSON.
 
 mod form;
 mod view;
 
-use form::{Confirmation, Form, Questions};
-use rig_harness::prelude::*;
+use form::{Form, IndexedAnswer, Questions};
+use rig_harness::{prelude::*, rig_core::tool::ToolOutput};
 use rig_tui::{
-    InputContext, InputSystems, KeyFocus, KeyInput, MainEditor, PendingInput, Placement,
-    RequestRedraw, Sent, TerminalSize, TuiKeys, TuiPanel, TuiSystems,
+    InputContext, InputSystems, KeyFocus, KeyInput, MainEditor, PanelCanvas, PendingInput,
+    RequestRedraw, TerminalSize, TuiKeys, TuiPanel, TuiSystems,
     crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
-    ratatui::layout::Constraint,
+    ratatui::layout::Rect,
 };
+use serde::Deserialize;
+use serde_json::json;
 
 #[derive(Default)]
 pub struct AskUserQuestionPlugin;
+
+#[derive(Default, Resource, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct AskUserSettings {
+    placement: view::Presentation,
+}
 
 #[derive(Component)]
 struct Questionnaire {
@@ -24,11 +32,14 @@ struct Questionnaire {
 
 impl Plugin for AskUserQuestionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_open_tool(
-            "AskUserQuestion",
-            "Ask the user one or more questions in the terminal. Give choices, and set \
-             type_something to true when a free-text answer is useful. Wait for the user's \
-             next message for the answers; the tool result only acknowledges submission.",
+        app.add_setting::<AskUserSettings>("ask_user").add_open_tool(
+            "AskUser",
+            "Ask the user in the terminal. Provide either question for one question or questions \
+             for a batch. Set allow_freeform to offer a text answer, and allow_multiple to allow \
+             checking several options. Returns JSON with status submitted and answers in question \
+             order, or status cancelled. Each answer has a zero-based question_index, kind \
+             (choice or free_text), text, and for choices a zero-based choice_index. \
+             Multiple answers to one question share its question_index.",
             ToolOptions::default(),
             open,
         )
@@ -36,7 +47,7 @@ impl Plugin for AskUserQuestionPlugin {
         .add_systems(
             PostUpdate,
             (
-                close_stale.in_set(TuiSystems::Prepare),
+                (close_stale, view::place).chain().in_set(TuiSystems::Prepare),
                 view::draw.in_set(TuiSystems::Draw),
             ),
         );
@@ -49,17 +60,20 @@ fn open(
     event: On<ToolCalled<Questions>>,
     shown: Option<Res<ShownAgent>>,
     editor: Query<(), With<MainEditor>>,
-    (focus, terminal): (Option<ResMut<KeyFocus>>, Option<Res<TerminalSize>>),
+    (focus, terminal, settings): (
+        Option<ResMut<KeyFocus>>,
+        Option<Res<TerminalSize>>,
+        Res<AskUserSettings>,
+    ),
     mut calls: OpenCalls,
     mut commands: Commands,
 ) {
-    let Some(mut focus) =
-        focus.filter(|_| !editor.is_empty() && terminal.is_some_and(|size| !size.0.is_empty()))
-    else {
+    let screen = terminal.map_or(Rect::default(), |size| size.0);
+    let Some(mut focus) = focus.filter(|_| !editor.is_empty() && !screen.is_empty()) else {
         decide(
             &mut calls,
             event.call,
-            ToolResult::skipped("AskUserQuestion requires the terminal UI."),
+            ToolResult::skipped("AskUser requires the terminal UI."),
         );
         return;
     };
@@ -94,10 +108,7 @@ fn open(
             agent: event.agent,
             form,
         },
-        TuiPanel::new(Placement::Over {
-            width: Constraint::Percentage(94),
-            height: Constraint::Percentage(90),
-        }),
+        TuiPanel::new(settings.placement.panel(screen)),
     ));
     focus.0 = Some(panel.id());
 }
@@ -140,7 +151,7 @@ fn close_stale(
 }
 
 fn handle_input(
-    mut panels: Query<(Entity, &mut Questionnaire)>,
+    mut panels: Query<(&mut Questionnaire, &PanelCanvas)>,
     (focus, input): (Res<KeyFocus>, Res<InputContext>),
     mut pending: ResMut<PendingInput>,
     mut calls: OpenCalls,
@@ -149,7 +160,7 @@ fn handle_input(
     mut commands: Commands,
 ) {
     let Some(entity) = focus.0 else { return };
-    let Ok((_, mut panel)) = panels.get_mut(entity) else {
+    let Ok((mut panel, canvas)) = panels.get_mut(entity) else {
         return;
     };
     if !calls
@@ -168,34 +179,25 @@ fn handle_input(
             return true;
         }
         match item {
-            KeyInput::Event(Event::Key(key)) => match key_action(&mut panel.form, *key) {
-                Action::Stay => {}
-                Action::Cancel => {
+            KeyInput::Event(Event::Key(key)) => {
+                let output = match key_action(&mut panel.form, *key, canvas.area()) {
+                    Action::Stay => None,
+                    Action::Cancel => Some(json!({"status": "cancelled"})),
+                    Action::Submit(answers) => {
+                        Some(json!({"status": "submitted", "answers": answers}))
+                    }
+                };
+                if let Some(output) = output {
                     decide(
                         &mut calls,
                         panel.call,
-                        ToolResult::skipped("The user cancelled the questionnaire."),
+                        ToolResult::success(ToolOutput::json(output)),
                     );
                     commands.entity(entity).despawn();
                     wake.wake();
                     finished = true;
                 }
-                Action::Send(prompt) => {
-                    if decide(
-                        &mut calls,
-                        panel.call,
-                        ToolResult::success("Answers submitted as a user message.".into()),
-                    ) {
-                        commands.write_message(Sent(prompt.clone()));
-                        commands.trigger(
-                            Deliver::new(panel.agent, prompt, DeliveryMode::Steer).literal(),
-                        );
-                    }
-                    commands.entity(entity).despawn();
-                    wake.wake();
-                    finished = true;
-                }
-            },
+            }
             KeyInput::Event(Event::Paste(text)) => {
                 if let Some(draft) = panel.form.draft() {
                     draft.extend(
@@ -224,10 +226,10 @@ fn handle_input(
 enum Action {
     Stay,
     Cancel,
-    Send(String),
+    Submit(Vec<IndexedAnswer>),
 }
 
-fn key_action(form: &mut Form, key: KeyEvent) -> Action {
+fn key_action(form: &mut Form, key: KeyEvent, area: Rect) -> Action {
     use KeyCode::*;
     let modifiers = key.modifiers;
     if key.kind == KeyEventKind::Release {
@@ -246,11 +248,13 @@ fn key_action(form: &mut Form, key: KeyEvent) -> Action {
                 Up => -1,
                 _ => 1,
             };
-            form.scroll = Some(form.scroll.unwrap_or(0).saturating_add_signed(delta));
+            view::scroll(form, area, delta);
         }
+        (Char(' '), KeyModifiers::NONE)
+            if key.kind == KeyEventKind::Press && form.toggle_choice() => {}
         (Enter, KeyModifiers::NONE) if key.kind == KeyEventKind::Press => {
-            if let Confirmation::Send(prompt) = form.confirm() {
-                return Action::Send(prompt);
+            if let Some(answers) = form.confirm() {
+                return Action::Submit(answers);
             }
         }
         (Backspace, KeyModifiers::NONE) => {
