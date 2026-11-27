@@ -15,10 +15,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 #[derive(Default)]
-pub struct AskUser;
-
-// Keep existing Rig registrations working under the old plugin path.
-pub use AskUser as AskUserQuestionPlugin;
+pub struct AskUserPlugin;
 
 #[derive(Default, Resource, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -33,7 +30,7 @@ struct Questionnaire {
     form: Form,
 }
 
-impl Plugin for AskUser {
+impl Plugin for AskUserPlugin {
     fn build(&self, app: &mut App) {
         app.add_setting::<AskUserSettings>("ask_user").add_open_tool(
             "ask_user",
@@ -119,7 +116,7 @@ fn open(
 fn decide(calls: &mut OpenCalls, call: Entity, result: ToolResult) -> bool {
     calls
         .get_mut(call)
-        .is_ok_and(|mut decision| decision.decide(Decider::plugin("ask_user_question"), result))
+        .is_ok_and(|mut decision| decision.decide(Decider::plugin("ask_user"), result))
 }
 
 fn close_stale(

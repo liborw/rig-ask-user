@@ -44,7 +44,7 @@ fn app_with_settings(screen: bool, settings: &str) -> (App, Entity) {
     app.set_error_handler(rig_harness::error::panic)
         .insert_resource(Invoked::default())
         .insert_resource(Settings::from_toml(settings))
-        .add_plugins((AgentPlugin, AskPlugin, PickPlugin, TuiPlugin, AskUser))
+        .add_plugins((AgentPlugin, AskPlugin, PickPlugin, TuiPlugin, AskUserPlugin))
         .init_resource::<Prompts>()
         .init_resource::<SettledCalls>()
         .add_observer(|_: On<Deliver>, mut prompts: ResMut<Prompts>| {
